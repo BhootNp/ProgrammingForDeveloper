@@ -4,7 +4,7 @@
         "type": "Solar",
         "capacity_per_hr": 50,
         "start_hour": 6,
-        "end_hour": 18,
+        "end_hour": 19,
         "cost_per_kwh": 1.0
     },
     {

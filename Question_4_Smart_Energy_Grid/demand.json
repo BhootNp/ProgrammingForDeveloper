@@ -2,17 +2,33 @@
     {
         "hour": 6,
         "district_demands": {
-            "District A": 20,
-            "District B": 15,
-            "District C": 25
+            "A": 20,
+            "B": 15,
+            "C": 25
         }
     },
     {
         "hour": 7,
         "district_demands": {
-            "District A": 22,
-            "District B": 16,
-            "District C": 28
+            "A": 22,
+            "B": 16,
+            "C": 28
+        }
+    },
+    {
+        "hour": 17,
+        "district_demands": {
+            "A": 35,
+            "B": 28,
+            "C": 40
+        }
+    },
+    {
+        "hour": 18,
+        "district_demands": {
+            "A": 38,
+            "B": 30,
+            "C": 42
         }
     }
 ]

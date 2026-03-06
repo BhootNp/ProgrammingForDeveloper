@@ -1,19 +1,11 @@
 """
 Question 6: Disaster Logistics (Emergency Supply Logistics)
 
-Problem:
-1. Safest Path Analysis: Find the path with the maximum product of safety probabilities
-   from KTM to other centers. 
-   Adapt Dijkstra's by using negative logarithms of probabilities as edge weights.
-2. Maximum Throughput Analysis: Find the maximum number of trucks that can travel 
-   from KTM to Bhaktapur Shelter (BS) simultaneously using the Edmonds-Karp algorithm.
-
-Logic:
-- Safest Path: product(p_i) -> maximize. 
-  log(product(p_i)) = sum(log(p_i)). 
-  Since p_i <= 1, log(p_i) <= 0. 
-  Maximize sum(log(p_i)) is equivalent to minimizing sum(-log(p_i)).
-- Max Flow: Use BFS to find augmenting paths (Edmonds-Karp).
+This module provides two distinct analyses for disaster logistics:
+1. Safest Path Analysis: Uses Dijkstra's algorithm with a negative log-transform 
+   of safety probabilities to find the most reliable path.
+2. Maximum Throughput Analysis: Uses the Edmonds-Karp algorithm (Max Flow) 
+   to determine the maximum truck capacity from KTM to a shelter.
 """
 
 import math
@@ -40,41 +32,46 @@ class DisasterLogistics:
             ("BS", "JA", 5), ("BS", "JB", 12), ("BS", "PH", 6)
         ]
 
+    # --- PART 1: Safest Path (Dijkstra Log-Transform) ---
     def find_safest_path(self, start_node):
         """
-        Uses Dijkstra's algorithm with negative logs to find the safest path.
+        Calculates the safest path using Dijkstra's by minimizing the sum of 
+        negative logarithms of probabilities.
         """
-        # Build adjacency list with -log(p) as weight
+        # Build adjacency list with Log-Transform: weight = -log(probability)
         graph = defaultdict(list)
         for u, v, p in self.safety_edges:
-            weight = -math.log(p)
-            graph[u].append((v, weight, p))
+            log_weight = -math.log(p)
+            graph[u].append((v, log_weight, p))
 
-        # Dijkstra
-        pq = [(0, start_node, 1.0)] # (cumulative_neg_log, node, actual_prob)
-        best_probs = {start_node: 1.0}
+        # Priority Queue for Dijkstra: (cumulative_log_weight, current_node, current_prob)
+        pq = [(0, start_node, 1.0)] 
+        best_log_weights = {start_node: 0.0}
         paths = {start_node: [start_node]}
+        final_probs = {start_node: 1.0}
 
         while pq:
-            curr_neg_log, u, curr_p = heapq.heappop(pq)
+            curr_log_w, u, curr_p = heapq.heappop(pq)
 
-            if curr_p < best_probs.get(u, 0):
+            if curr_log_w > best_log_weights.get(u, float('inf')):
                 continue
 
-            for v, weight, p in graph[u]:
-                new_p = curr_p * p
-                if new_p > best_probs.get(v, 0):
-                    best_probs[v] = new_p
+            for v, log_weight, p in graph[u]:
+                new_log_w = curr_log_w + log_weight
+                if new_log_w < best_log_weights.get(v, float('inf')):
+                    best_log_weights[v] = new_log_w
+                    final_probs[v] = curr_p * p
                     paths[v] = paths[u] + [v]
-                    heapq.heappush(pq, (curr_neg_log + weight, v, new_p))
+                    heapq.heappush(pq, (new_log_w, v, final_probs[v]))
 
-        return best_probs, paths
+        return final_probs, paths
 
+    # --- PART 2: Maximum Flow (Edmonds-Karp) ---
     def find_max_flow(self, source, sink):
         """
-        Implements Edmonds-Karp algorithm for maximum flow.
+        Calculates the maximum flow using the Edmonds-Karp algorithm (BFS-based).
         """
-        # Create capacity graph
+        # Residual graph
         graph = defaultdict(lambda: defaultdict(int))
         for u, v, c in self.capacity_edges:
             graph[u][v] = c
@@ -87,8 +84,7 @@ class DisasterLogistics:
             queue = deque([source])
             while queue:
                 u = queue.popleft()
-                if u == sink:
-                    return True
+                if u == sink: return True
                 for v, cap in graph[u].items():
                     if v not in visited and cap > 0:
                         parent[v] = u
@@ -97,12 +93,14 @@ class DisasterLogistics:
             return False
 
         while bfs():
+            # Find the bottle-neck capacity in the path found by BFS
             path_flow = float('inf')
             s = sink
             while s != source:
                 path_flow = min(path_flow, graph[parent[s]][s])
                 s = parent[s]
 
+            # Update residual capacities of edges and reverse edges
             max_flow += path_flow
             v = sink
             while v != source:
@@ -118,16 +116,17 @@ def main():
     print("--- Question 6: Disaster Logistics Analysis ---")
     logistics = DisasterLogistics()
 
-    # 1. Safest Path
+    # Execution 1: Safest Path
     probs, paths = logistics.find_safest_path("KTM")
-    print("\n[Safest Paths from KTM]")
+    print("\n[PART 1: Safest Path (Dijkstra Log-Transform)]")
     for node in ["PH", "BS"]:
-        print(f"To {node}: Probability = {probs[node]:.4f}, Path = {' -> '.join(paths[node])}")
+        print(f"To {node}: Path Probability = {probs[node]:.4f}")
+        print(f"Path taken: {' -> '.join(paths[node])}")
 
-    # 2. Max Flow
+    # Execution 2: Max Flow
     max_trucks = logistics.find_max_flow("KTM", "BS")
-    print(f"\n[Maximum Throughput]")
-    print(f"Max supply trucks from KTM to Bhaktapur (BS): {max_trucks}")
+    print(f"\n[PART 2: Maximum Flow (Edmonds-Karp)]")
+    print(f"Maximum supply trucks from KTM to Bhaktapur (BS): {max_trucks}")
 
 if __name__ == "__main__":
     main()

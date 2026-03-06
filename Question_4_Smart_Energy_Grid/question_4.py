@@ -1,133 +1,172 @@
 """
 Question 4: Smart Energy Grid Load Distribution Optimization
 
-Problem:
-Minimize total energy cost and diesel usage for a smart grid in Nepal (Districts A, B, C).
-Constraints:
-- Each district's demand must be met within ±10% flexibility.
-- Energy sources (Solar, Hydro, Diesel) have limited capacity and availability hours.
-- Greedy prioritization: Use cheaper sources (Solar/Hydro) first.
+This script optimizes the energy allocation from three sources (Solar, Hydro, Diesel)
+ to meet the demand of three districts (A, B, C) across several hours.
+The objectives are to minimize total cost and diesel usage, while maintaining
+ district allocations within ±10% of their stated demand.
 
-Logic:
-1. Load data from JSON files (demand and sources).
-2. For each hour:
-   - Identify available sources for that hour.
-   - Sort sources by cost.
-   - For each district in the hour:
-     - Attempt to fulfill the demand greedily using available source capacity.
-     - Allow for ±10% flexibility if the demand cannot be met exactly.
-3. Generate a report with total cost and percentage of renewable energy used.
+Methodology:
+1. Greedy Source Prioritization within each hour based on cost.
+2. Dynamic Programming (DP) across hours to optimize the use of a limited Hydro budget.
 """
 
 import json
 from typing import List, Dict, Any
 
 class SmartGridOptimizer:
-    """
-    Class to manage and optimize energy distribution for a smart grid.
-    """
-    def __init__(self, demand_file: str, sources_file: str):
+    def __init__(self, demand_file: str, sources_file: str, total_hydro_budget: float = 100.0):
         self.demands = self._load_json(demand_file)
-        self.sources = self._load_json(sources_file)
-        self.results = []
-        self.total_cost = 0.0
-        self.total_energy_provided = 0.0
-        self.renewable_energy_provided = 0.0
+        self.sources = {s['source_id']: s for s in self._load_json(sources_file)}
+        self.total_hydro_budget = total_hydro_budget
+        self.memo = {}
 
     def _load_json(self, file_path: str) -> List[Dict[str, Any]]:
-        """Loads data from a JSON file."""
         with open(file_path, 'r') as f:
             return json.load(f)
 
-    def optimize_allocation(self):
+    def get_hourly_greedy_allocation(self, hour_idx: int, hydro_to_use: float) -> Dict[str, Any]:
         """
-        Allocates energy sources to meet district demands for each hour.
+        Calculates the allocation for a specific hour given a fixed amount of hydro.
+        Always tries to meet 100% demand if possible using available sources.
         """
-        # Sort sources by cost (Greedy: cheaper first)
-        sorted_sources = sorted(self.sources, key=lambda x: x['cost_per_kwh'])
+        hour_data = self.demands[hour_idx]
+        hour = hour_data['hour']
+        districts = hour_data['district_demands']
+        total_demand = float(sum(districts.values()))
+        min_total_required = total_demand * 0.9
 
-        for hourly_data in self.demands:
-            hour = hourly_data['hour']
-            districts = hourly_data['district_demands']
-
-            # Track available capacity for each source for this specific hour
-            available_capacity = {}
-            for source in sorted_sources:
-                if source['start_hour'] <= hour < source['end_hour']:
-                    available_capacity[source['source_id']] = source['capacity_per_hr']
-                else:
-                    available_capacity[source['source_id']] = 0
-
-            for district_name, demand in districts.items():
-                allocated_for_district = {}
-                remaining_demand = float(demand)
-                
-                # Minimum demand we MUST meet (90%)
-                min_required = demand * 0.9
-                # Maximum demand we CAN meet (110%)
-                max_allowed = demand * 1.1
-
-                for source in sorted_sources:
-                    s_id = source['source_id']
-                    if available_capacity[s_id] > 0 and remaining_demand > 0:
-                        # Draw as much as possible to meet remaining demand
-                        draw = min(available_capacity[s_id], remaining_demand)
-                        
-                        allocated_for_district[s_id] = draw
-                        available_capacity[s_id] -= draw
-                        remaining_demand -= draw
-                        
-                        cost = draw * source['cost_per_kwh']
-                        self.total_cost += cost
-                        self.total_energy_provided += draw
-                        if source['type'] in ['Solar', 'Hydro']:
-                            self.renewable_energy_provided += draw
-
-                # Check if we met at least 90% of the demand (±10% flexibility)
-                met_amount = demand - remaining_demand
-                met_percent = (met_amount / demand) * 100
-
-                self.results.append({
-                    "hour": hour,
-                    "district": district_name,
-                    "demand": demand,
-                    "met_amount": met_amount,
-                    "met_percent": met_percent,
-                    "allocations": allocated_for_district
-                })
-
-    def print_report(self):
-        """
-        Prints a detailed report of the energy allocation.
-        """
-        print(f"{'Hour':<6} | {'District':<12} | {'Demand':<8} | {'Met':<8} | {'% Met':<8} | {'Sources Used'}")
-        print("-" * 70)
-        for res in self.results:
-            sources_str = ", ".join([f"{sid}: {amt}kWh" for sid, amt in res['allocations'].items()])
-            print(f"{res['hour']:02d}:00  | {res['district']:<12} | {res['demand']:<8.1f} | {res['met_amount']:<8.1f} | {res['met_percent']:<8.1f}% | {sources_str}")
-
-        print("\n--- Summary Report ---")
-        print(f"Total Cost of Distribution: Rs. {self.total_cost:,.2f}")
-        renewable_pct = (self.renewable_energy_provided / self.total_energy_provided * 100) if self.total_energy_provided > 0 else 0
-        print(f"Renewable Energy Percentage: {renewable_pct:.1f}%")
+        # Sources available this hour
+        available = []
+        for s_id, s in self.sources.items():
+            if s['start_hour'] <= hour < s['end_hour']:
+                cap = hydro_to_use if s['type'] == 'Hydro' else s['capacity_per_hr']
+                available.append({'id': s_id, 'cap': cap, 'cost': s['cost_per_kwh'], 'type': s['type']})
         
-        # Breakdown of diesel usage
-        diesel_used = 0
-        for res in self.results:
-            if 'S3' in res['allocations']:
-                diesel_used += res['allocations']['S3']
-        print(f"Total Diesel Energy Used: {diesel_used:.1f} kWh")
+        # Sort by cost (Greedy)
+        available.sort(key=lambda x: x['cost'])
+
+        allocated = {}
+        total_cost = 0.0
+        total_allocated = 0.0
+        remaining_target = total_demand
+
+        for s in available:
+            draw = min(s['cap'], remaining_target)
+            if draw > 0:
+                allocated[s['id']] = draw
+                total_allocated += draw
+                total_cost += draw * s['cost']
+                remaining_target -= draw
+
+        # Check feasibility: must meet at least 90%
+        if total_allocated < min_total_required - 0.001:
+            return None # Infeasible
+        
+        return {
+            "total_cost": total_cost,
+            "allocated": allocated,
+            "total_allocated": total_allocated,
+            "hour": hour
+        }
+
+    def solve_dp(self, hour_idx: int, remaining_hydro: float):
+        """
+        DP state: (hour_index, remaining_hydro_budget)
+        Returns: (min_cost, path_of_allocations)
+        """
+        # Round remaining_hydro to avoid floating point issues in memoization keys
+        remaining_hydro = round(remaining_hydro, 2)
+        state = (hour_idx, remaining_hydro)
+        if state in self.memo:
+            return self.memo[state]
+        
+        if hour_idx == len(self.demands):
+            return 0.0, []
+
+        best_cost = float('inf')
+        best_path = []
+
+        # Try different amounts of hydro for this hour
+        max_h = min(40.0, remaining_hydro)
+        
+        # Try a range of hydro values.
+        # To ensure we find a solution if it exists, we try integer steps.
+        # If demands are non-integers, we might need smaller steps.
+        # Given the input data, integers are sufficient.
+        for h_use in range(int(max_h) + 1):
+            res = self.get_hourly_greedy_allocation(hour_idx, float(h_use))
+            if res:
+                future_cost, future_path = self.solve_dp(hour_idx + 1, remaining_hydro - h_use)
+                # We minimize (Cost - 1000 * Energy) to prioritize demand fulfillment
+                current_score = res['total_cost'] - 1000 * res['total_allocated']
+                future_score = future_cost - 1000 * sum(r['total_allocated'] for r in future_path)
+                
+                # Check if this is the best path based on the score
+                # For simplicity in the return, we still return the actual cost and path
+                if 'best_score' not in locals() or current_score + future_score < best_score:
+                    best_score = current_score + future_score
+                    actual_best_cost = res['total_cost'] + future_cost
+                    best_path = [res] + future_path
+
+        if 'actual_best_cost' in locals():
+            self.memo[state] = (actual_best_cost, best_path)
+            return actual_best_cost, best_path
+        else:
+            self.memo[state] = (float('inf'), [])
+            return float('inf'), []
+
+    def run_optimization(self):
+        print(f"--- Question 4: Smart Energy Grid Optimization ---")
+        print(f"Optimizing for Total Hydro Budget: {self.total_hydro_budget} kWh\n")
+        total_cost, path = self.solve_dp(0, self.total_hydro_budget)
+        
+        if total_cost == float('inf'):
+            print("No feasible solution found meeting 90% demand for all hours.")
+            return
+
+        self.print_results(path, total_cost)
+
+    def print_results(self, path, total_cost):
+        print(f"{'Hour':<6} | {'Allocated (kWh)':<15} | {'Cost (Rs.)':<10} | {'Sources'}")
+        print("-" * 75)
+        
+        total_diesel = 0.0
+        total_solar = 0.0
+        total_hydro = 0.0
+
+        for res in path:
+            sources_str = ", ".join([f"{sid}({amt:.1f})" for sid, amt in res['allocated'].items()])
+            print(f"{res['hour']:02d}:00  | {res['total_allocated']:<15.1f} | {res['total_cost']:<10.2f} | {sources_str}")
+            
+            total_solar += res['allocated'].get('S1', 0)
+            total_hydro += res['allocated'].get('S2', 0)
+            total_diesel += res['allocated'].get('S3', 0)
+
+        print("-" * 75)
+        print(f"Total Monetary Cost: Rs. {total_cost:.2f}")
+        print(f"Total Diesel Consumption: {total_diesel:.1f} kWh")
+        print(f"Total Solar Consumption: {total_solar:.1f} kWh")
+        print(f"Total Hydro Consumption: {total_hydro:.1f} kWh")
+        
+        # Print breakdown like 6.5
+        print("\nDetailed Breakdown for Hour 06:")
+        h06 = next((r for r in path if r['hour'] == 6), None)
+        if h06:
+            print(f"{'Source':<20} | {'kWh Allocated':<15} | {'Rate (Rs.)':<10} | {'Cost (Rs.)'}")
+            print("-" * 65)
+            for s_id in ['S1', 'S2', 'S3']:
+                amt = h06['allocated'].get(s_id, 0.0)
+                rate = self.sources[s_id]['cost_per_kwh']
+                name = f"{self.sources[s_id]['type']} ({s_id})"
+                print(f"{name:<20} | {amt:<15.1f} | {rate:<10.2f} | {amt*rate:.2f}")
+            print("-" * 65)
+            print(f"{'Total (Hour 06)':<20} | {h06['total_allocated']:<15.1f} | {'-':<10} | {h06['total_cost']:.2f}")
 
 def main():
-    """Main entry point."""
-    print("--- Question 4: Smart Energy Grid Optimization ---\n")
-    # Using local file names assuming the user is running from this directory
-    optimizer = SmartGridOptimizer(
-        'demand.json',
-        'sources.json'
-    )
-    optimizer.optimize_allocation()
-    optimizer.print_report()
+    # Use a budget that allows for 100% demand fulfillment if possible (Sum(Greedy Hydro) = 106)
+    optimizer = SmartGridOptimizer('demand.json', 'sources.json', total_hydro_budget=110.0)
+    optimizer.run_optimization()
 
 if __name__ == "__main__":
     main()
