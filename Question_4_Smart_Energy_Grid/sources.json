@@ -1,0 +1,26 @@
+[
+    {
+        "source_id": "S1",
+        "type": "Solar",
+        "capacity_per_hr": 50,
+        "start_hour": 6,
+        "end_hour": 18,
+        "cost_per_kwh": 1.0
+    },
+    {
+        "source_id": "S2",
+        "type": "Hydro",
+        "capacity_per_hr": 40,
+        "start_hour": 0,
+        "end_hour": 24,
+        "cost_per_kwh": 1.5
+    },
+    {
+        "source_id": "S3",
+        "type": "Diesel",
+        "capacity_per_hr": 60,
+        "start_hour": 17,
+        "end_hour": 23,
+        "cost_per_kwh": 3.0
+    }
+]
